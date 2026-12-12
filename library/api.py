@@ -1,14 +1,15 @@
+import os
+import re
 from itertools import groupby
 
 from django.conf import settings
-from django.db.models import Count
 from django.http import FileResponse, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 
-from .models import Student, normalize_code
+from .models import Student, normalize_code, strip_furigana
 
 
 def student_auth(request):
@@ -26,6 +27,7 @@ class LoginIn(Schema):
 
 
 class StudentOut(Schema):
+    id: int
     name: str
 
 
@@ -34,6 +36,7 @@ class TrackOut(Schema):
     title: str
     length: float
     n_segments: int
+    digest: str  # plain text of all phrases, for search
 
 
 class ChapterOut(Schema):
@@ -90,9 +93,11 @@ def me(request):
 @api.get('/library', response=list[TextbookOut])
 def library(request):
     """Textbooks -> chapters -> tracks available to the student"""
-    tracks = (request.auth.available_tracks()
-              .select_related('chapter__textbook')
-              .annotate(n_segments=Count('segments')))
+    tracks = request.auth.available_tracks().select_related('chapter__textbook').prefetch_related('segments')
+    for track in tracks:
+        segments = track.segments.all()
+        track.n_segments = len(segments)
+        track.digest = ' '.join(strip_furigana(s.text) for s in segments)
     textbooks = []
     for textbook, textbook_tracks in groupby(tracks, lambda t: t.chapter.textbook):
         chapters = [{'id': chapter.id, 'title': chapter.title, 'tracks': list(chapter_tracks)}
@@ -123,5 +128,25 @@ def track_audio(request, track_id: int):
         response = HttpResponse(content_type='audio/mpeg')
         response['X-Accel-Redirect'] = settings.AUDIO_X_ACCEL_PREFIX + track.audio.name
         return response
-    # ponytail: dev only, no Range requests — seeking in <audio> may not work without nginx
-    return FileResponse(track.audio.open('rb'), content_type='audio/mpeg')
+    return file_response(request, track.audio.path)
+
+
+def file_response(request, path):
+    """Dev server only (nginx does this in production): the MP3 with Range support, which <audio> needs to seek"""
+    size = os.path.getsize(path)
+    match = re.fullmatch(r'bytes=(\d*)-(\d*)', request.headers.get('Range', ''))
+    if not match or not (match[1] or match[2]):
+        response = FileResponse(open(path, 'rb'), content_type='audio/mpeg')
+    else:
+        if match[1]:
+            start, end = int(match[1]), min(int(match[2] or size - 1), size - 1)
+        else:  # bytes=-N: the last N bytes
+            start, end = max(size - int(match[2]), 0), size - 1
+        if start > end:
+            return HttpResponse(status=416, headers={'Content-Range': f'bytes */{size}'})
+        with open(path, 'rb') as f:
+            f.seek(start)
+            response = HttpResponse(f.read(end - start + 1), status=206, content_type='audio/mpeg')
+        response['Content-Range'] = f'bytes {start}-{end}/{size}'
+    response['Accept-Ranges'] = 'bytes'
+    return response

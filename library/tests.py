@@ -65,16 +65,21 @@ class ImportAndApiTest(TestCase):
         self.assertEqual(self.client.post('/api/login', {'code': 'nope'}, content_type='application/json').status_code, 401)
         self.assertEqual(self.client.post('/api/login', {'code': 'zzzz2345'}, content_type='application/json').status_code, 401)
         response = self.client.post('/api/login', {'code': ' abcd2345 '}, content_type='application/json')
-        self.assertEqual(response.json(), {'name': 'me'})
+        self.assertEqual(response.json(), {'id': student.id, 'name': 'me'})
 
         library = self.client.get('/api/library').json()
         self.assertEqual([t['title'] for t in library], ['Minna no Nihongo'])
         self.assertEqual([[t['title'] for t in c['tracks']] for c in library[0]['chapters']], [['２．Kaiwa'], ['12-A']])
+        self.assertEqual(library[0]['chapters'][1]['tracks'][0]['digest'], '練習A はい。')
 
         detail = self.client.get(f'/api/tracks/{minna_track.id}').json()
         self.assertEqual(detail['segments'][0], {'start_ms': 0, 'end_ms': 1500, 'text': '[練習](れんしゅう)A', 'plain_text': '練習A'})
         audio = self.client.get(detail['audio_url'])
         self.assertEqual(b''.join(audio.streaming_content), b'lb_12-A.mp3')
+        partial = self.client.get(detail['audio_url'], HTTP_RANGE='bytes=3-5')
+        self.assertEqual((partial.status_code, partial.content, partial['Content-Range']), (206, b'12-', 'bytes 3-5/11'))
+        self.assertEqual(self.client.get(detail['audio_url'], HTTP_RANGE='bytes=-3').content, b'mp3')
+        self.assertEqual(self.client.get(detail['audio_url'], HTTP_RANGE='bytes=20-').status_code, 416)
 
         # not granted
         self.assertEqual(self.client.get(f'/api/tracks/{other_track.id}').status_code, 404)

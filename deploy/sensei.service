@@ -1,0 +1,15 @@
+# /etc/systemd/system/sensei.service
+[Unit]
+Description=Sensei Audio Player (gunicorn)
+After=network.target
+
+[Service]
+User=sensei
+Group=sensei
+WorkingDirectory=/srv/sensei/app
+EnvironmentFile=/srv/sensei/env
+ExecStart=/srv/sensei/app/.venv/bin/gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 3
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

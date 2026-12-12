@@ -42,6 +42,11 @@ AUDIO_X_ACCEL_PREFIX = '/protected-media/'
 # Students log in once by code; the code never expires
 SESSION_COOKIE_AGE = 365 * 24 * 3600
 
+if not DEBUG:
+    # behind nginx with HTTPS
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = True
+
 
 # Application definition
 
@@ -132,13 +137,3 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATIC_ROOT = DATA_DIR / 'static'
-
-
-# Email
-# https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
-
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}

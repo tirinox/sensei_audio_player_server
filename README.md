@@ -55,11 +55,4 @@ The session is a cookie, so the client must be served from the same domain as th
 | `DATA_DIR` | database and media, default `./data` |
 | `AUDIO_X_ACCEL` | `1`: nginx sends the MP3 (`X-Accel-Redirect` to `/protected-media/`) |
 
-nginx for `AUDIO_X_ACCEL=1`:
-
-```nginx
-location /protected-media/ {
-    internal;
-    alias /path/to/data/media/;
-}
-```
+Server setup: [deploy/README.md](deploy/README.md).

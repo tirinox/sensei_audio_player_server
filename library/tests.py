@@ -3,7 +3,7 @@ import os
 import tempfile
 
 from django.core.management import call_command
-from django.test import TestCase, override_settings
+from django.test import Client, TestCase, override_settings
 
 from library.models import Student, Textbook, Track
 
@@ -87,6 +87,22 @@ class ImportAndApiTest(TestCase):
         # a single track can be granted
         student.tracks.add(other_track)
         self.assertEqual(self.client.get(f'/api/tracks/{other_track.id}').status_code, 200)
+
+        # favorites: only available tracks, flag in the library, writes need the CSRF token
+        self.assertEqual(self.client.put(f'/api/favorites/{minna_track.id}').json(), {'favorite': True})
+        self.client.put(f'/api/favorites/{minna_track.id}')  # twice is fine
+        student.tracks.remove(other_track)
+        self.assertEqual(self.client.put(f'/api/favorites/{other_track.id}').status_code, 404)
+        flags = {t['title']: t['favorite'] for c in self.client.get('/api/library').json()[0]['chapters'] for t in c['tracks']}
+        self.assertEqual(flags, {'２．Kaiwa': False, '12-A': True})
+        self.assertEqual(self.client.delete(f'/api/favorites/{minna_track.id}').json(), {'favorite': False})
+        self.assertFalse(student.favorites.exists())
+
+        strict = Client(enforce_csrf_checks=True)
+        strict.post('/api/login', {'code': 'abcd2345'}, content_type='application/json')
+        self.assertEqual(strict.put(f'/api/favorites/{minna_track.id}').status_code, 403)
+        token = strict.cookies['csrftoken'].value
+        self.assertEqual(strict.put(f'/api/favorites/{minna_track.id}', HTTP_X_CSRFTOKEN=token).status_code, 200)
 
         with self.settings(AUDIO_X_ACCEL=True):
             self.assertTrue(self.client.get(detail['audio_url'])['X-Accel-Redirect'].startswith('/protected-media/audio/'))

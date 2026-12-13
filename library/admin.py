@@ -31,4 +31,4 @@ class TrackAdmin(admin.ModelAdmin):
 @admin.register(Student)
 class StudentAdmin(admin.ModelAdmin):
     list_display = ['name', 'code', 'is_active']
-    filter_horizontal = ['textbooks', 'tracks']
+    filter_horizontal = ['textbooks', 'tracks', 'favorites']

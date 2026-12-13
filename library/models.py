@@ -83,6 +83,7 @@ class Student(models.Model):
     comment = models.TextField(blank=True)
     textbooks = models.ManyToManyField(Textbook, blank=True, help_text='all tracks of these textbooks')
     tracks = models.ManyToManyField(Track, blank=True, help_text='single tracks in addition to the textbooks')
+    favorites = models.ManyToManyField(Track, blank=True, related_name='favorited_by')
 
     def save(self, *args, **kwargs):
         self.code = normalize_code(self.code)

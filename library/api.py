@@ -4,22 +4,26 @@ from itertools import groupby
 
 from django.conf import settings
 from django.http import FileResponse, HttpResponse
+from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
 from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
+from ninja.security import APIKeyCookie
 
 from .models import Student, normalize_code, strip_furigana
 
 
-def student_auth(request):
-    student_id = request.session.get('student_id')
-    return student_id and Student.objects.filter(pk=student_id, is_active=True).first()
+class StudentAuth(APIKeyCookie):
+    """The student from the session; writes need the X-CSRFToken header (the csrftoken cookie is set by /login and /me)"""
+    param_name = settings.SESSION_COOKIE_NAME
+
+    def authenticate(self, request, key):
+        student_id = request.session.get('student_id')
+        return student_id and Student.objects.filter(pk=student_id, is_active=True).first()
 
 
-# ponytail: no CSRF check — the API is read-only for now and the session cookie is SameSite=Lax;
-# turn on csrf=True when students start writing (favorites, stats)
-api = NinjaAPI(title='Sensei Audio Player', auth=student_auth, urls_namespace='api')
+api = NinjaAPI(title='Sensei Audio Player', auth=StudentAuth(), urls_namespace='api')
 
 
 class LoginIn(Schema):
@@ -37,6 +41,7 @@ class TrackOut(Schema):
     length: float
     n_segments: int
     digest: str  # plain text of all phrases, for search
+    favorite: bool
 
 
 class ChapterOut(Schema):
@@ -76,6 +81,7 @@ def login(request, data: LoginIn):
         raise HttpError(401, 'Wrong access code')
     request.session.cycle_key()
     request.session['student_id'] = student.pk
+    get_token(request)
     return student
 
 
@@ -87,6 +93,7 @@ def logout(request):
 
 @api.get('/me', response=StudentOut)
 def me(request):
+    get_token(request)
     return request.auth
 
 
@@ -94,7 +101,9 @@ def me(request):
 def library(request):
     """Textbooks -> chapters -> tracks available to the student"""
     tracks = request.auth.available_tracks().select_related('chapter__textbook').prefetch_related('segments')
+    favorite_ids = set(request.auth.favorites.values_list('id', flat=True))
     for track in tracks:
+        track.favorite = track.id in favorite_ids
         segments = track.segments.all()
         track.n_segments = len(segments)
         track.digest = ' '.join(strip_furigana(s.text) for s in segments)
@@ -104,6 +113,18 @@ def library(request):
                     for chapter, chapter_tracks in groupby(textbook_tracks, lambda t: t.chapter)]
         textbooks.append({'id': textbook.id, 'title': textbook.title, 'chapters': chapters})
     return textbooks
+
+
+@api.put('/favorites/{track_id}')
+def add_favorite(request, track_id: int):
+    request.auth.favorites.add(get_object_or_404(request.auth.available_tracks(), pk=track_id))
+    return {'favorite': True}
+
+
+@api.delete('/favorites/{track_id}')
+def remove_favorite(request, track_id: int):
+    request.auth.favorites.remove(track_id)
+    return {'favorite': False}
 
 
 @api.get('/tracks/{track_id}', response=TrackDetailOut)

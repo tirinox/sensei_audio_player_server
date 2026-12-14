@@ -12,6 +12,7 @@ from ninja.errors import HttpError
 from ninja.security import APIKeyCookie
 
 from .models import Student, normalize_code, strip_furigana
+from .search import FoundTrackOut, search_tracks
 
 
 class StudentAuth(APIKeyCookie):
@@ -113,6 +114,14 @@ def library(request):
                     for chapter, chapter_tracks in groupby(textbook_tracks, lambda t: t.chapter)]
         textbooks.append({'id': textbook.id, 'title': textbook.title, 'chapters': chapters})
     return textbooks
+
+
+@api.get('/search', response=list[FoundTrackOut])
+def search(request, q: str):
+    """Available tracks by title and phrases: kanji, kana or romaji"""
+    if not q.strip():
+        return []
+    return search_tracks(q, request.auth.available_tracks().select_related('chapter__textbook'))
 
 
 @api.put('/favorites/{track_id}')

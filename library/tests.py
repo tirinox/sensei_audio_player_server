@@ -81,12 +81,18 @@ class ImportAndApiTest(TestCase):
         self.assertEqual(self.client.get(detail['audio_url'], HTTP_RANGE='bytes=-3').content, b'mp3')
         self.assertEqual(self.client.get(detail['audio_url'], HTTP_RANGE='bytes=20-').status_code, 416)
 
+        # search: only available tracks, phrases by kana or romaji, numbered as in the player
+        found = lambda q: [(t['title'], [s['index'] for s in t['segments']]) for t in self.client.get(f'/api/search?q={q}').json()]
+        self.assertEqual(found('renshuu'), [('12-A', [1])])
+        self.assertEqual(found('kaiwa'), [('２．Kaiwa', [])])
+        self.assertEqual(found('nihon'), [])  # other textbook
         # not granted
         self.assertEqual(self.client.get(f'/api/tracks/{other_track.id}').status_code, 404)
         self.assertEqual(self.client.get(f'/api/tracks/{other_track.id}/audio').status_code, 404)
         # a single track can be granted
         student.tracks.add(other_track)
         self.assertEqual(self.client.get(f'/api/tracks/{other_track.id}').status_code, 200)
+        self.assertEqual(found('にほん'), [('P146 日本食', [1])])
 
         # favorites: only available tracks, flag in the library, writes need the CSRF token
         self.assertEqual(self.client.put(f'/api/favorites/{minna_track.id}').json(), {'favorite': True})

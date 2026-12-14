@@ -11,7 +11,7 @@ from ninja.security import SessionAuthIsStaff
 
 from .api import audio_response
 from .models import Chapter, Segment, Student, Textbook, Track, generate_code
-from .search import search_tracks
+from .search import FoundTrackOut, search_tracks
 
 router = Router(auth=SessionAuthIsStaff(), tags=['editor'])
 
@@ -66,22 +66,6 @@ class SegmentIn(Schema):
     text: str | None = None
     start_ms: int | None = None
     end_ms: int | None = None
-
-
-class FoundSegmentOut(Schema):
-    id: int
-    index: int  # 1-based position in the track
-    text: str
-
-
-class FoundTrackOut(Schema):
-    id: int
-    title: str
-    textbook: str
-    chapter: str
-    title_match: bool
-    n_matches: int  # matching phrases; only the first few are in segments
-    segments: list[FoundSegmentOut]
 
 
 class SplitIn(Schema):

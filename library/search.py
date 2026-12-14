@@ -2,6 +2,8 @@
 import re
 import unicodedata
 
+from ninja import Schema
+
 from .models import FURIGANA, Segment, strip_furigana
 
 # Hepburn and kunrei-shiki; longer spellings are tried first
@@ -101,6 +103,22 @@ def matcher(query):
         return any(f in plain or f in kana for f in forms) or any(f in loose(kana) for f in loose_forms)
 
     return matches
+
+
+class FoundSegmentOut(Schema):
+    id: int
+    index: int  # 1-based position in the track
+    text: str
+
+
+class FoundTrackOut(Schema):
+    id: int
+    title: str
+    textbook: str
+    chapter: str
+    title_match: bool
+    n_matches: int  # matching phrases; only the first few are in segments
+    segments: list[FoundSegmentOut]
 
 
 def search_tracks(query, tracks, limit=100, per_track=5):

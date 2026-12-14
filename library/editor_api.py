@@ -55,12 +55,20 @@ class EditorTrackOut(Schema):
     title: str
     textbook: str
     chapter: str
+    chapter_id: int
+    length: float
     audio_url: str
     segments: list[EditorSegmentOut]
 
 
 class SegmentIn(Schema):
-    text: str
+    text: str | None = None
+    start_ms: int | None = None
+    end_ms: int | None = None
+
+
+class TrackIn(Schema):
+    chapter_id: int
 
 
 class StudentIn(Schema):
@@ -113,6 +121,8 @@ def track_out(track):
         'title': track.title,
         'textbook': track.chapter.textbook.title,
         'chapter': track.chapter.title,
+        'chapter_id': track.chapter_id,
+        'length': track.length,
         'audio_url': reverse('api:editor_track_audio', args=[track.id]),
         'segments': list(track.segments.all()),
     }
@@ -128,12 +138,47 @@ def track_audio(request, track_id: int):
     return audio_response(request, get_object_or_404(Track, pk=track_id))
 
 
+@router.patch('/tracks/{track_id}', response=EditorTrackOut)
+def move_track(request, track_id: int, data: TrackIn):
+    """Move the track to another chapter (of any textbook)"""
+    track = get_object_or_404(Track, pk=track_id)
+    track.chapter = get_object_or_404(Chapter, pk=data.chapter_id)
+    track.save(update_fields=['chapter'])
+    return track_detail(request, track_id)
+
+
+@router.delete('/tracks/{track_id}')
+def delete_track(request, track_id: int):
+    # ponytail: the MP3 stays in media/ (FileField does not delete it): a mistaken delete can still be rebuilt by hand
+    get_object_or_404(Track, pk=track_id).delete()
+    return {'ok': True}
+
+
 @router.patch('/segments/{segment_id}', response=EditorSegmentOut)
 def update_segment(request, segment_id: int, data: SegmentIn):
-    segment = get_object_or_404(Segment, pk=segment_id)
-    segment.text = data.text.strip()
-    segment.save(update_fields=['text'])
+    with transaction.atomic():
+        segment = get_object_or_404(Segment.objects.select_for_update().select_related('track'), pk=segment_id)
+        if data.text is not None:
+            segment.text = data.text.strip()
+        start = segment.start_ms if data.start_ms is None else data.start_ms
+        end = segment.end_ms if data.end_ms is None else data.end_ms
+        siblings = segment.track.segments.exclude(pk=segment.pk)
+        previous = siblings.filter(start_ms__lt=segment.start_ms).last()
+        following = siblings.filter(start_ms__gte=segment.start_ms).first()
+        if not 0 <= start < end or (segment.track.length and end > segment.track.length * 1000 + 1):
+            raise HttpError(400, 'The segment must start before it ends and stay inside the track')
+        if (previous and start < previous.end_ms) or (following and end > following.start_ms):
+            raise HttpError(400, 'The segment would overlap its neighbour')
+        segment.start_ms, segment.end_ms = start, end
+        segment.save()
     return segment
+
+
+@router.delete('/segments/{segment_id}', response=EditorTrackOut)
+def delete_segment(request, segment_id: int):
+    segment = get_object_or_404(Segment, pk=segment_id)
+    segment.delete()
+    return track_detail(request, segment.track_id)
 
 
 @router.post('/segments/{segment_id}/merge-next', response=EditorTrackOut)

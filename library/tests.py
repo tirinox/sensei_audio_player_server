@@ -162,3 +162,27 @@ class EditorApiTest(TestCase):
         updated = self.call('put', f'/students/{created["id"]}', {'name': 'New', 'code': 'zz', 'is_active': False}).json()
         self.assertEqual((updated['code'], updated['is_active'], updated['textbook_ids']), ('ZZ', False, []))
         self.assertEqual([s['name'] for s in self.call('get', '/students').json()], ['New', 'me'])
+
+    def test_bounds_and_delete(self):
+        self.login('boss')
+        first, second, third = self.track.segments.all()
+        self.assertEqual(self.call('patch', f'/segments/{second.id}', {'start_ms': 1100, 'end_ms': 2050}).json()['start_ms'], 1100)
+        self.assertEqual(self.call('patch', f'/segments/{second.id}', {'start_ms': 900}).status_code, 400)  # over #1
+        self.assertEqual(self.call('patch', f'/segments/{second.id}', {'end_ms': 2200}).status_code, 400)  # over #3
+        self.assertEqual(self.call('patch', f'/segments/{second.id}', {'end_ms': 1100}).status_code, 400)  # empty
+        second.refresh_from_db()
+        self.assertEqual((second.start_ms, second.end_ms, second.text), (1100, 2050, 'です。'))
+        segments = self.call('delete', f'/segments/{second.id}').json()['segments']
+        self.assertEqual([s['id'] for s in segments], [first.id, third.id])
+
+    def test_move_and_delete_track(self):
+        from library.models import Chapter
+        self.login('boss')
+        other = Chapter.objects.create(textbook=Textbook.objects.create(title='Other'), title='Ch2')
+        self.student.tracks.add(self.track)
+        moved = self.call('patch', f'/tracks/{self.track.id}', {'chapter_id': other.id}).json()
+        self.assertEqual((moved['textbook'], moved['chapter'], moved['chapter_id']), ('Other', 'Ch2', other.id))
+        self.assertEqual(self.call('patch', f'/tracks/{self.track.id}', {'chapter_id': 999}).status_code, 404)
+        self.assertEqual(self.call('delete', f'/tracks/{self.track.id}').status_code, 200)
+        self.assertFalse(Track.objects.exists())
+        self.assertFalse(self.student.tracks.exists())

@@ -186,3 +186,14 @@ class EditorApiTest(TestCase):
         self.assertEqual(self.call('delete', f'/tracks/{self.track.id}').status_code, 200)
         self.assertFalse(Track.objects.exists())
         self.assertFalse(self.student.tracks.exists())
+
+    def test_split(self):
+        self.login('boss')
+        first = self.track.segments.first()
+        self.assertEqual(self.call('post', f'/segments/{first.id}/split', {'at_ms': 1000, 'text_first': 'a', 'text_second': 'b'}).status_code, 400)
+        self.assertEqual(self.call('post', f'/segments/{first.id}/split', {'at_ms': 600, 'resume_ms': 500, 'text_first': 'a', 'text_second': 'b'}).status_code, 400)
+        segments = self.call('post', f'/segments/{first.id}/split', {
+            'at_ms': 400, 'resume_ms': 550, 'text_first': ' [日](に) ', 'text_second': '[本](ほん)'}).json()['segments']
+        self.assertEqual([(s['start_ms'], s['end_ms'], s['text'], s['raw_text']) for s in segments[:2]],
+                         [(0, 400, '[日](に)', 'ほん)'), (550, 1000, '[本](ほん)', '')])
+        self.assertEqual(len(segments), 4)

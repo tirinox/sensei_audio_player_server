@@ -67,6 +67,13 @@ class SegmentIn(Schema):
     end_ms: int | None = None
 
 
+class SplitIn(Schema):
+    at_ms: int  # the first part ends here
+    resume_ms: int | None = None  # the second starts here (later than at_ms: the pause between is dropped)
+    text_first: str
+    text_second: str
+
+
 class TrackIn(Schema):
     chapter_id: int
 
@@ -172,6 +179,22 @@ def update_segment(request, segment_id: int, data: SegmentIn):
         segment.start_ms, segment.end_ms = start, end
         segment.save()
     return segment
+
+
+@router.post('/segments/{segment_id}/split', response=EditorTrackOut)
+def split_segment(request, segment_id: int, data: SplitIn):
+    """Cut the segment in two; the transcript before AI correction stays with the first part"""
+    resume = data.at_ms if data.resume_ms is None else data.resume_ms
+    with transaction.atomic():
+        segment = get_object_or_404(Segment.objects.select_for_update(), pk=segment_id)
+        if not segment.start_ms < data.at_ms <= resume < segment.end_ms:
+            raise HttpError(400, 'The cut must be inside the segment')
+        Segment.objects.create(track_id=segment.track_id, start_ms=resume, end_ms=segment.end_ms,
+                               text=data.text_second.strip())
+        segment.end_ms = data.at_ms
+        segment.text = data.text_first.strip()
+        segment.save()
+    return track_detail(request, segment.track_id)
 
 
 @router.delete('/segments/{segment_id}', response=EditorTrackOut)

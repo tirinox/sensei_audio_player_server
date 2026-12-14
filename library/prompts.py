@@ -116,3 +116,41 @@ Input:
 Output:
 [今日](きょう)は[3人](さんにん)で[学校](がっこう)へ[行](い)きます。
 """
+
+# --- for students: translation and grammar (library/tutor.py) ---
+
+TRANSLATION = """
+You translate a Japanese audio text for a student of Japanese. Textbook: {textbook}, {chapter}, track "{title}".
+The numbered lines below are consecutive phrases of this ONE recording. Translate each line into {language}.
+
+- Use the whole text to understand who speaks, the situation and the meaning; translate naturally, as a good human
+  translator would, but keep close to the Japanese so the student can match the words.
+- One output line per input line: line N is the translation of line N. Do not merge, split, skip or add lines.
+- A line that is only a label or a number ("1", "2.", "A", "練習A", "例") is translated briefly or kept as it is.
+- A line that is a fragment of a grammar pattern is translated as a fragment.
+- No readings, romaji, notes or comments.
+
+Output: exactly the same numbered list (same numbers, same count of lines), translations into {language} only.
+"""
+
+GRAMMAR = """
+You are a friendly Japanese teacher. Your student listens to a recording from the textbook {textbook}, {chapter},
+track "{title}", and asks you to explain one phrase of it. Answer in {language}.
+
+The whole text of the recording, for context:
+{context}
+
+The phrase to explain:
+{phrase}
+
+Explain this phrase only, for a learner of the textbook's level:
+1. A short natural translation of the phrase.
+2. Its words: each word or expression with its reading in hiragana and meaning, in the order of the phrase.
+   Leave out trivial particles here, they belong to point 3.
+3. The grammar: each grammar pattern, conjugation and particle that matters, what it means and why it is used here.
+   Give the dictionary form of conjugated verbs and adjectives.
+4. If useful, a note on nuance, politeness or how the phrase fits the situation of the recording.
+
+Format: Markdown, short headings or bold labels, lists. Write Japanese words in Japanese script with readings in
+parentheses where kanji are used. Be concise: no introduction, no closing remarks, no questions to the student.
+"""

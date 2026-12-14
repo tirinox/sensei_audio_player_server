@@ -106,6 +106,10 @@ DATABASES = {
 OPENROUTER_KEY = os.environ.get('OPENROUTER_KEY', '')
 ASR_MODEL = os.environ.get('ASR_MODEL', 'openai/whisper-large-v3')
 LLM_MODEL = os.environ.get('LLM_MODEL', 'deepseek/deepseek-v4-pro')
+# AI help for students (library/tutor.py): a fast, cheap model, the student waits for it
+AI_MODEL = os.environ.get('AI_MODEL', 'deepseek/deepseek-v4.1-flash')
+# the languages students can ask in: code -> the name for the prompt
+AI_LANGUAGES = {'ru': 'Russian', 'en': 'English'}
 
 
 # Password validation

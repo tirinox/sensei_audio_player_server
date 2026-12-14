@@ -73,7 +73,7 @@ class ImportAndApiTest(TestCase):
         self.assertEqual(library[0]['chapters'][1]['tracks'][0]['digest'], '練習A はい。')
 
         detail = self.client.get(f'/api/tracks/{minna_track.id}').json()
-        self.assertEqual(detail['segments'][0], {'start_ms': 0, 'end_ms': 1500, 'text': '[練習](れんしゅう)A', 'plain_text': '練習A'})
+        self.assertEqual(detail['segments'][0], {'id': minna_track.segments.first().id, 'start_ms': 0, 'end_ms': 1500, 'text': '[練習](れんしゅう)A', 'plain_text': '練習A'})
         audio = self.client.get(detail['audio_url'])
         self.assertEqual(b''.join(audio.streaming_content), b'lb_12-A.mp3')
         partial = self.client.get(detail['audio_url'], HTTP_RANGE='bytes=3-5')
@@ -333,3 +333,52 @@ class PipelineTest(TestCase):
         track.refresh_from_db()
         self.assertEqual((track.status, track.step), ('failed', 'transcribe'))
         self.assertIn('ОШИБКА no key', track.log)
+
+
+class TutorApiTest(TestCase):
+    def setUp(self):
+        from library.models import Chapter
+        book = Textbook.objects.create(title='Book')
+        chapter = Chapter.objects.create(textbook=book, title='Ch')
+        self.track = Track.objects.create(chapter=chapter, title='T')
+        self.hidden = Track.objects.create(chapter=chapter, title='Hidden', status='draft')
+        for start, text in [(0, '[日本](にほん)です。'), (1000, ''), (2000, 'はい。')]:
+            self.track.segments.create(start_ms=start, end_ms=start + 900, text=text)
+        self.hidden.segments.create(start_ms=0, end_ms=900, text='秘密。')
+        student = Student.objects.create(name='me', code='ABCD2345')
+        student.textbooks.add(book)
+        self.client.post('/api/login', {'code': 'abcd2345'}, content_type='application/json')
+
+    def test_translation_and_grammar(self):
+        from unittest import mock
+        first, empty, last = self.track.segments.all()
+        with mock.patch('library.openrouter.chat', return_value='1. Это Япония.\n2. Да.') as chat:
+            url = f'/api/tracks/{self.track.id}/translation'
+            expected = [{'segment_id': first.id, 'text': 'Это Япония.'}, {'segment_id': empty.id, 'text': ''},
+                        {'segment_id': last.id, 'text': 'Да.'}]
+            self.assertEqual(self.client.get(url).json(), expected)
+            self.assertIn('1. 日本です。\n2. はい。', chat.call_args.args[0])  # plain text, no empty lines
+            self.assertEqual(self.client.get(url).json(), expected)
+            self.assertEqual(chat.call_count, 1)  # the second time from the cache
+            first.text = '[日本](にっぽん)です。'  # furigana only: the translation stays
+            first.save()
+            self.client.get(url)
+            self.assertEqual(chat.call_count, 1)
+            last.text = 'いいえ。'  # the text changed: asked again
+            last.save()
+            self.client.get(url)
+            self.assertEqual(chat.call_count, 2)
+            self.assertEqual(self.client.get(url + '?lang=xx').status_code, 400)
+            self.assertEqual(self.client.get(f'/api/tracks/{self.hidden.id}/translation').status_code, 404)
+
+        with mock.patch('library.openrouter.chat', return_value='**です** — связка') as chat:
+            url = f'/api/segments/{first.id}/grammar?lang=en'
+            self.assertEqual(self.client.get(url).json(), {'segment_id': first.id, 'text': '**です** — связка'})
+            self.client.get(url)
+            self.assertEqual(chat.call_count, 1)
+            self.assertIn('English', chat.call_args.args[0])
+            self.assertEqual(self.client.get(f'/api/segments/{empty.id}/grammar').status_code, 400)
+            self.assertEqual(self.client.get(f'/api/segments/{self.hidden.segments.get().id}/grammar').status_code, 404)
+
+        with mock.patch('library.openrouter.chat', side_effect=RuntimeError('HTTP 402')):
+            self.assertEqual(self.client.get(f'/api/segments/{last.id}/grammar').status_code, 502)

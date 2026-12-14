@@ -11,7 +11,8 @@ from ninja import NinjaAPI, Schema
 from ninja.errors import HttpError
 from ninja.security import APIKeyCookie
 
-from .models import Student, normalize_code, strip_furigana
+from . import tutor
+from .models import Segment, Student, normalize_code, strip_furigana
 from .search import FoundTrackOut, search_tracks
 
 
@@ -58,6 +59,7 @@ class TextbookOut(Schema):
 
 
 class SegmentOut(Schema):
+    id: int
     start_ms: int
     end_ms: int
     text: str
@@ -148,6 +150,46 @@ def track_detail(request, track_id: int):
         'audio_url': reverse('api:track_audio', args=[track.id]),
         'segments': list(track.segments.all()),
     }
+
+
+class TranslationOut(Schema):
+    segment_id: int
+    text: str
+
+
+class GrammarOut(Schema):
+    segment_id: int
+    text: str  # Markdown
+
+
+def ai_language(lang):
+    if lang not in settings.AI_LANGUAGES:
+        raise HttpError(400, f'Unknown language; known: {", ".join(settings.AI_LANGUAGES)}')
+    return lang
+
+
+def ask_ai(function, *args):
+    try:
+        return function(*args)
+    except (RuntimeError, ValueError) as e:  # OpenRouter failed, or the LLM answered in a wrong form
+        raise HttpError(502, f'AI is not available now: {e}')
+
+
+@api.get('/tracks/{track_id}/translation', response=list[TranslationOut])
+def track_translation(request, track_id: int, lang: str = 'ru'):
+    """Translation of every phrase of the track; made on the first request for the track and language, then kept"""
+    track = get_object_or_404(request.auth.available_tracks().select_related('chapter__textbook'), pk=track_id)
+    return [{'segment_id': s.id, 'text': text} for s, text in ask_ai(tutor.translate_track, track, ai_language(lang))]
+
+
+@api.get('/segments/{segment_id}/grammar', response=GrammarOut)
+def segment_grammar(request, segment_id: int, lang: str = 'ru'):
+    """Grammar explanation of the phrase (Markdown), with the whole track as context; made once, then kept"""
+    segment = get_object_or_404(Segment.objects.select_related('track__chapter__textbook')
+                                .filter(track__in=request.auth.available_tracks()), pk=segment_id)
+    if not segment.text:
+        raise HttpError(400, 'The phrase has no text')
+    return {'segment_id': segment.id, 'text': ask_ai(tutor.explain_grammar, segment, ai_language(lang))}
 
 
 @api.get('/tracks/{track_id}/audio', url_name='track_audio')

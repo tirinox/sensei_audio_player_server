@@ -105,3 +105,22 @@ class Student(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class AiAnswer(models.Model):
+    """The cache of AI answers for students, shared by all: a translation or a grammar explanation of a segment"""
+    KINDS = ['translation', 'grammar']
+
+    segment = models.ForeignKey(Segment, on_delete=models.CASCADE, related_name='ai_answers')
+    kind = models.CharField(max_length=20, choices=[(k, k) for k in KINDS])
+    language = models.CharField(max_length=10)
+    source_hash = models.CharField(max_length=40, help_text='of the segment text the answer is for: an edit makes it stale')
+    answer = models.TextField()
+    model = models.CharField(max_length=100)
+    created = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['segment', 'kind', 'language'], name='unique_ai_answer')]
+
+    def __str__(self):
+        return f'{self.kind} {self.language} of segment {self.segment_id}'

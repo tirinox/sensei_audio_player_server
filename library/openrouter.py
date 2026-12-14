@@ -46,18 +46,19 @@ def transcribe(wav_bytes, language='ja'):
     return answer['text'].strip()
 
 
-def chat(prompt, temperature=0.2, max_tokens=8000):
+def chat(prompt, temperature=0.2, max_tokens=8000, model=None, timeout=300, attempts=3):
     """The LLM's answer to one user message"""
+    model = model or settings.LLM_MODEL
     answer = _post('/chat/completions', {
-        'model': settings.LLM_MODEL,
+        'model': model,
         'messages': [{'role': 'user', 'content': prompt}],
         'temperature': temperature,
         'max_tokens': max_tokens,
         # a plain answer, as deepseek-chat gave: thinking models would spend the tokens on reasoning
         'reasoning': {'enabled': False},
         'provider': PRIVACY,
-    }, timeout=300)
+    }, timeout=timeout, attempts=attempts)
     choice = answer['choices'][0]
     if not choice['message'].get('content'):
-        raise RuntimeError(f'Empty answer of {settings.LLM_MODEL}, finish_reason={choice.get("finish_reason")}')
+        raise RuntimeError(f'Empty answer of {model}, finish_reason={choice.get("finish_reason")}')
     return choice['message']['content']

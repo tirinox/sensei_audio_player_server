@@ -1,7 +1,7 @@
 # Temporary admin until the custom one is built
 from django.contrib import admin
 
-from .models import Chapter, Segment, Student, Textbook, Track
+from .models import AiAnswer, Chapter, Segment, Student, Textbook, Track
 
 
 @admin.register(Textbook)
@@ -32,3 +32,10 @@ class TrackAdmin(admin.ModelAdmin):
 class StudentAdmin(admin.ModelAdmin):
     list_display = ['name', 'code', 'is_active']
     filter_horizontal = ['textbooks', 'tracks', 'favorites']
+
+
+@admin.register(AiAnswer)
+class AiAnswerAdmin(admin.ModelAdmin):
+    list_display = ['segment', 'kind', 'language', 'model', 'created']
+    list_filter = ['kind', 'language', 'model']
+    raw_id_fields = ['segment']

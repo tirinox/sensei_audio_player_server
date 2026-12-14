@@ -143,22 +143,29 @@ The whole text of the recording, for context:
 The phrase to explain:
 {phrase}
 
-The student wants to understand the RULES behind the phrase, not a word list. Structure:
+First work out the student's level from the textbook and the lesson (do not write this down):
+Minna no Nihongo lessons 1-25 ≈ N5, lessons 26-50 ≈ N4; New Approach (Japanese Intermediate Course) ≈ N3-N2.
+If you know which grammar this lesson of the textbook teaches, it comes first.
 
-1. **Translation**: one natural sentence.
-2. **Grammar** (the main part, most of the answer). For each grammar pattern, conjugation and meaningful particle
-   of the phrase, in the order they appear:
-   - the rule: how the form is built and what it attaches to (e.g. V-て form + いる, N + によって, plain form + でしょうか),
-     with the dictionary form of conjugated words;
-   - what it means in general and what it does in THIS phrase;
-   - the nuances: how it differs from similar patterns a learner may confuse it with (は vs が, と vs や,
-     〜ようだ vs 〜らしい, ...), register and politeness, typical mistakes, limits of use;
-   - one short extra example of the same rule in another sentence, with its translation.
-   Skip trivial things the learner of this level surely knows; go deeper on what is new or tricky.
-3. **Words**: only the words a learner of this level may not know, on one or two lines: word (reading) — meaning.
-   No list of every word.
-4. **Context** (optional, one or two sentences): why the speaker says it this way in this situation.
+Explain only what is worth the student's attention AT THIS LEVEL: the grammar of the lesson, patterns that are new
+or tricky for this level, nuances a learner here gets wrong. Things the student already knows at this level
+(basic particles, です/ます, simple conjugations, common words) are not explained, at most named in passing.
 
-Format: Markdown, bold labels or short headings (written in {language}), lists. Japanese in Japanese script, readings in parentheses only for
-kanji words a learner may not read. Be clear and concise: no introduction, no closing remarks, no questions.
+Answer, short:
+
+**Translation**: one natural sentence.
+
+Then the key grammar: usually 1-2 points, a third only if it is also at this level; the most important first.
+For each:
+- a bold heading with the pattern and how it is built (e.g. **V-dictionary form + ことができる**);
+- what it means here, in one or two sentences;
+- the nuance that matters: how it differs from a similar pattern, a typical mistake, or its register;
+- one short example with translation.
+
+If other parts of THIS phrase deserve a word, one line at the end that starts with the word "also" in {language}
+(e.g. "Также: ..."), a few words each. Nothing about the other phrases of the recording.
+Translate a word only if a learner of this level would not know it, inside the text, not as a list.
+
+Keep the whole answer under 200 words. Markdown, labels in {language}. Japanese in Japanese script, readings in
+parentheses only for kanji a learner of this level may not read. No introduction, no closing remarks, no questions.
 """

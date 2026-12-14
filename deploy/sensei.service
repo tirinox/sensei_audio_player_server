@@ -8,7 +8,7 @@ User=sensei
 Group=sensei
 WorkingDirectory=/srv/sensei/app
 EnvironmentFile=/srv/sensei/env
-ExecStart=/srv/sensei/app/.venv/bin/gunicorn config.wsgi --bind 127.0.0.1:8000 --workers 3
+ExecStart=/srv/sensei/app/.venv/bin/gunicorn config.wsgi --bind ${BIND} --workers 3
 Restart=always
 
 [Install]

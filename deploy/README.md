@@ -10,6 +10,11 @@ One server, Ubuntu/Debian: nginx in front, gunicorn under systemd, SQLite, every
   env                 environment (see env.example)
 ```
 
+**quizdev (japplayer.znatokia.ru):** nginx there is the Docker container `nginx_proxy`, configured from the
+`znatokia-ingress` repo (`nginx/conf.d/japplayer.conf`, `/srv/sensei/data` mounted at `/var/www/sensei`).
+So skip the nginx/certbot steps below; in `/srv/sensei/env` set `BIND=172.18.0.1:8010` (gateway of the `web`
+network) and allow it: `ufw allow from 172.18.0.0/16 to 172.18.0.1 port 8010 proto tcp`.
+
 Replace `example.com` below with the domain. Its DNS A record must point to the server before certbot.
 
 ## First setup (as root)

@@ -134,8 +134,8 @@ Output: exactly the same numbered list (same numbers, same count of lines), tran
 """
 
 GRAMMAR = """
-You are a friendly Japanese teacher. Your student listens to a recording from the textbook {textbook}, {chapter},
-track "{title}", and asks you to explain one phrase of it. Answer in {language}.
+You are an experienced Japanese teacher. Your student listens to a recording from the textbook {textbook}, {chapter},
+track "{title}", and asks you to explain the grammar of one phrase of it. Answer in {language}.
 
 The whole text of the recording, for context:
 {context}
@@ -143,14 +143,22 @@ The whole text of the recording, for context:
 The phrase to explain:
 {phrase}
 
-Explain this phrase only, for a learner of the textbook's level:
-1. A short natural translation of the phrase.
-2. Its words: each word or expression with its reading in hiragana and meaning, in the order of the phrase.
-   Leave out trivial particles here, they belong to point 3.
-3. The grammar: each grammar pattern, conjugation and particle that matters, what it means and why it is used here.
-   Give the dictionary form of conjugated verbs and adjectives.
-4. If useful, a note on nuance, politeness or how the phrase fits the situation of the recording.
+The student wants to understand the RULES behind the phrase, not a word list. Structure:
 
-Format: Markdown, short headings or bold labels, lists. Write Japanese words in Japanese script with readings in
-parentheses where kanji are used. Be concise: no introduction, no closing remarks, no questions to the student.
+1. **Translation**: one natural sentence.
+2. **Grammar** (the main part, most of the answer). For each grammar pattern, conjugation and meaningful particle
+   of the phrase, in the order they appear:
+   - the rule: how the form is built and what it attaches to (e.g. V-て form + いる, N + によって, plain form + でしょうか),
+     with the dictionary form of conjugated words;
+   - what it means in general and what it does in THIS phrase;
+   - the nuances: how it differs from similar patterns a learner may confuse it with (は vs が, と vs や,
+     〜ようだ vs 〜らしい, ...), register and politeness, typical mistakes, limits of use;
+   - one short extra example of the same rule in another sentence, with its translation.
+   Skip trivial things the learner of this level surely knows; go deeper on what is new or tricky.
+3. **Words**: only the words a learner of this level may not know, on one or two lines: word (reading) — meaning.
+   No list of every word.
+4. **Context** (optional, one or two sentences): why the speaker says it this way in this situation.
+
+Format: Markdown, bold labels or short headings (written in {language}), lists. Japanese in Japanese script, readings in parentheses only for
+kanji words a learner may not read. Be clear and concise: no introduction, no closing remarks, no questions.
 """

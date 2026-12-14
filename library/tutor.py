@@ -1,6 +1,6 @@
 """
 AI help for students: translation of a track and grammar of a phrase, on request. Answers are kept in AiAnswer,
-shared by all students; an answer is made again when the segment text changes (source_hash).
+shared by all students; an answer is made again when the segment text or the prompt changes (source_hash).
 """
 import hashlib
 
@@ -14,20 +14,24 @@ from .pipeline import numbered, parse_numbered
 INTERACTIVE = {'timeout': 55, 'attempts': 1}
 
 
-def source_hash(segment):
-    return hashlib.sha1(strip_furigana(segment.text).encode()).hexdigest()
+PROMPTS = {'translation': prompts.TRANSLATION, 'grammar': prompts.GRAMMAR}
+
+
+def source_hash(segment, kind):
+    """Of the segment text and the prompt: a new text or a new prompt makes the answer again"""
+    return hashlib.sha1((PROMPTS[kind] + strip_furigana(segment.text)).encode()).hexdigest()
 
 
 def cached(segments, kind, language):
     """{segment_id: answer text} of the answers still valid for the segment texts"""
     answers = AiAnswer.objects.filter(segment__in=segments, kind=kind, language=language)
-    hashes = {s.id: source_hash(s) for s in segments}
+    hashes = {s.id: source_hash(s, kind) for s in segments}
     return {a.segment_id: a.answer for a in answers if a.source_hash == hashes[a.segment_id]}
 
 
 def save(segment, kind, language, answer):
     AiAnswer.objects.update_or_create(segment=segment, kind=kind, language=language, defaults={
-        'source_hash': source_hash(segment), 'answer': answer, 'model': settings.AI_MODEL})
+        'source_hash': source_hash(segment, kind), 'answer': answer, 'model': settings.AI_MODEL})
 
 
 def about(track, language):

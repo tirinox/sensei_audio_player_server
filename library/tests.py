@@ -230,6 +230,45 @@ class EditorApiTest(TestCase):
         self.assertEqual(found(' '), [])
 
 
+    def test_upload_and_publish(self):
+        from library.models import Chapter
+        self.login('boss')
+        with tempfile.TemporaryDirectory() as media, override_settings(MEDIA_ROOT=media):
+            upload, data = 'ab' * 16, b'ID3 fake mp3 bytes'
+            chunk = lambda offset, body: self.client.post(
+                f'/api/editor/uploads/{upload}?offset={offset}', body, content_type='application/octet-stream',
+                HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value)
+            self.assertEqual(chunk(0, data[:10]).json(), {'size': 10})
+            self.assertEqual(chunk(0, data[10:]).status_code, 409)  # not where the upload ends
+            self.assertEqual(chunk(10, data[10:]).json(), {'size': len(data)})
+            self.assertEqual(self.client.post('/api/editor/uploads/../x?offset=0', b'x', content_type='application/octet-stream',
+                                              HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value).status_code, 404)
+
+            chapter = self.call('post', '/chapters', {'textbook_id': self.track.chapter.textbook_id, 'title': ' New '}).json()
+            self.assertEqual(chapter['title'], 'New')
+            self.assertEqual(self.call('post', '/chapters', {'textbook_id': self.track.chapter.textbook_id, 'title': 'New'}).json(), chapter)
+
+            new = self.call('post', '/tracks', {'upload_id': upload, 'filename': 'lesson 5.mp3', 'title': '', 'chapter_id': chapter['id']}).json()
+            self.assertEqual((new['title'], new['status'], new['step'], new['chapter']), ('lesson 5', 'processing', 'convert', 'New'))
+            track = Track.objects.get(pk=new['id'])
+            with open(track.original.path, 'rb') as f:
+                self.assertEqual(f.read(), data)
+            self.assertFalse(os.path.exists(os.path.join(media, 'uploads', f'{upload}.part')))
+            self.assertEqual(self.client.get(f'/api/editor/tracks/{track.id}/audio').status_code, 404)  # not converted yet
+
+            self.assertEqual(self.call('patch', f'/tracks/{track.id}', {'status': 'published'}).status_code, 400)  # processing
+            self.assertEqual(self.call('post', f'/tracks/{track.id}/process', {'step': 'split'}).status_code, 409)
+            Track.objects.filter(pk=track.id).update(status='failed')
+            self.assertEqual(self.call('post', f'/tracks/{track.id}/process', {'step': 'nope'}).status_code, 400)
+            self.assertEqual(self.call('post', f'/tracks/{track.id}/process', {'step': 'convert'}).json()['status'], 'processing')
+            Track.objects.filter(pk=track.id).update(status='draft', step='')
+            self.student.tracks.add(track)
+            self.assertFalse(self.student.available_tracks().filter(pk=track.id).exists())
+            self.assertEqual(self.call('patch', f'/tracks/{track.id}', {'status': 'published'}).json()['status'], 'published')
+            self.assertTrue(self.student.available_tracks().filter(pk=track.id).exists())
+            self.assertEqual(self.call('patch', f'/tracks/{track.id}', {'status': 'processing'}).status_code, 400)
+
+
 class PipelineTest(TestCase):
     """A synthetic recording through all the steps; speech recognition and the LLM are stubs"""
 

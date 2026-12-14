@@ -1,4 +1,8 @@
 """Editor API (/api/editor/...): staff users (Django is_staff) edit segments and student codes"""
+import os
+import re
+
+from django.conf import settings
 from django.contrib.auth import authenticate, login as django_login
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Prefetch
@@ -11,6 +15,7 @@ from ninja.security import SessionAuthIsStaff
 
 from .api import audio_response
 from .models import Chapter, Segment, Student, Textbook, Track, generate_code
+from .pipeline import add_track, say
 from .search import FoundTrackOut, search_tracks
 
 router = Router(auth=SessionAuthIsStaff(), tags=['editor'])
@@ -80,7 +85,29 @@ class SplitIn(Schema):
 
 
 class TrackIn(Schema):
+    chapter_id: int | None = None  # move to another chapter
+    status: str | None = None  # 'published' or back to 'draft'
+
+
+class NewTrackIn(Schema):
+    upload_id: str
+    filename: str
+    title: str
     chapter_id: int
+
+
+class ChapterIn(Schema):
+    textbook_id: int
+    title: str
+
+
+class ChapterOut(Schema):
+    id: int
+    title: str
+
+
+class ProcessIn(Schema):
+    step: str
 
 
 class StudentIn(Schema):
@@ -160,15 +187,85 @@ def track_detail(request, track_id: int):
 
 @router.get('/tracks/{track_id}/audio', url_name='editor_track_audio')
 def track_audio(request, track_id: int):
-    return audio_response(request, get_object_or_404(Track, pk=track_id))
+    track = get_object_or_404(Track, pk=track_id)
+    if not track.audio:
+        raise HttpError(404, 'Not converted yet')
+    return audio_response(request, track)
 
 
 @router.patch('/tracks/{track_id}', response=EditorTrackOut)
-def move_track(request, track_id: int, data: TrackIn):
-    """Move the track to another chapter (of any textbook)"""
+def update_track(request, track_id: int, data: TrackIn):
+    """Move the track to another chapter (of any textbook); publish it or take it back to drafts"""
     track = get_object_or_404(Track, pk=track_id)
-    track.chapter = get_object_or_404(Chapter, pk=data.chapter_id)
-    track.save(update_fields=['chapter'])
+    if data.chapter_id is not None:
+        track.chapter = get_object_or_404(Chapter, pk=data.chapter_id)
+        track.save(update_fields=['chapter'])
+    if data.status is not None:
+        if data.status not in ('draft', 'published') or track.status not in ('draft', 'published'):
+            raise HttpError(400, 'Only a processed track can be published or taken back to drafts')
+        track.status = data.status
+        track.save(update_fields=['status'])
+    return track_detail(request, track_id)
+
+
+# Uploads come in pieces under 1 MB: the shared nginx in front keeps its default request size limit
+MAX_UPLOAD = 300 * 1024 * 1024
+
+
+def upload_path(upload_id):
+    if not re.fullmatch(r'[0-9a-f]{32}', upload_id):
+        raise HttpError(400, 'Bad upload id')
+    return os.path.join(settings.MEDIA_ROOT, 'uploads', f'{upload_id}.part')
+
+
+@router.post('/uploads/{upload_id}')
+def upload_chunk(request, upload_id: str, offset: int):
+    """Append the request body (raw bytes) to the upload; offset must be its current size"""
+    # ponytail: abandoned uploads stay in media/uploads; clean them by hand if they pile up
+    path = upload_path(upload_id)
+    size = os.path.getsize(path) if os.path.exists(path) else 0
+    if offset != size:
+        raise HttpError(409, f'The upload has {size} bytes, not {offset}')
+    if size + len(request.body) > MAX_UPLOAD:
+        raise HttpError(413, 'The file is too big')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, 'ab') as f:
+        f.write(request.body)
+    return {'size': size + len(request.body)}
+
+
+@router.post('/tracks', response=EditorTrackOut)
+def create_track(request, data: NewTrackIn):
+    """A new track from a finished upload; the worker processes it into a draft"""
+    path = upload_path(data.upload_id)
+    if not os.path.exists(path):
+        raise HttpError(400, 'No such upload')
+    chapter = get_object_or_404(Chapter, pk=data.chapter_id)
+    with open(path, 'rb') as f:
+        track = add_track(chapter, data.title.strip() or os.path.splitext(data.filename)[0], f, data.filename)
+    os.remove(path)
+    return track_detail(request, track.id)
+
+
+@router.post('/chapters', response=ChapterOut)
+def create_chapter(request, data: ChapterIn):
+    textbook = get_object_or_404(Textbook, pk=data.textbook_id)
+    order = (textbook.chapters.order_by('-order').values_list('order', flat=True).first() or 0) + 1
+    chapter, _ = Chapter.objects.get_or_create(textbook=textbook, title=data.title.strip(), defaults={'order': order})
+    return chapter
+
+
+@router.post('/tracks/{track_id}/process', response=EditorTrackOut)
+def process_track(request, track_id: int, data: ProcessIn):
+    """Run the processing again from this step (the steps after it run too)"""
+    track = get_object_or_404(Track, pk=track_id)
+    if data.step not in Track.STEPS:
+        raise HttpError(400, 'No such step')
+    if track.status == 'processing':
+        raise HttpError(409, 'The track is being processed')
+    track.status, track.step = 'processing', data.step
+    track.save(update_fields=['status', 'step'])
+    say(track, f'запуск с шага {data.step}')
     return track_detail(request, track_id)
 
 

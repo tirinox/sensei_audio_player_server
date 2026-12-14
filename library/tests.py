@@ -109,3 +109,56 @@ class ImportAndApiTest(TestCase):
 
         self.client.post('/api/logout')
         self.assertEqual(self.client.get('/api/me').status_code, 401)
+
+
+class EditorApiTest(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from library.models import Chapter
+        User.objects.create_user('boss', password='pw', is_staff=True)
+        User.objects.create_user('nobody', password='pw')
+        book = Textbook.objects.create(title='Book')
+        self.track = Track.objects.create(chapter=Chapter.objects.create(textbook=book, title='Ch'), title='T', audio='a.mp3')
+        for start, end, text in [(0, 1000, '[日本](にほん)'), (1200, 2000, 'です。'), (2100, 3000, 'はい。')]:
+            self.track.segments.create(start_ms=start, end_ms=end, text=text, raw_text=text[-3:])
+        self.student = Student.objects.create(name='me', code='ABCD2345')
+        self.client = Client(enforce_csrf_checks=True)
+
+    def call(self, method, path, body=None):
+        return getattr(self.client, method)('/api/editor' + path, body, content_type='application/json',
+                                            HTTP_X_CSRFTOKEN=self.client.cookies['csrftoken'].value)
+
+    def login(self, username):
+        return self.client.post('/api/editor/login', {'username': username, 'password': 'pw'}, content_type='application/json')
+
+    def test_access(self):
+        self.assertEqual(self.client.get('/api/editor/tree').status_code, 401)
+        self.assertEqual(self.login('nobody').status_code, 401)
+        # a logged-in student is not an editor
+        self.client.post('/api/login', {'code': 'abcd2345'}, content_type='application/json')
+        self.assertEqual(self.client.get('/api/editor/students').status_code, 401)
+        self.assertEqual(self.login('boss').status_code, 200)
+        tree = self.client.get('/api/editor/tree').json()
+        self.assertEqual(tree[0]['chapters'][0]['tracks'], [{'id': self.track.id, 'title': 'T', 'n_segments': 3}])
+
+    def test_edit_and_merge(self):
+        self.login('boss')
+        first, second, third = self.track.segments.all()
+        self.assertEqual(self.client.patch(f'/api/editor/segments/{first.id}', {'text': 'x'}, content_type='application/json').status_code, 403)  # no CSRF token
+        self.assertEqual(self.call('patch', f'/segments/{first.id}', {'text': ' [日本](にっぽん) '}).json()['text'], '[日本](にっぽん)')
+        segments = self.call('post', f'/segments/{first.id}/merge-next').json()['segments']
+        self.assertEqual([(s['start_ms'], s['end_ms'], s['text']) for s in segments],
+                         [(0, 2000, '[日本](にっぽん)です。'), (2100, 3000, 'はい。')])
+        self.assertEqual(segments[0]['raw_text'], 'ほん)です。')
+        self.assertEqual(self.call('post', f'/segments/{third.id}/merge-next').status_code, 400)
+
+    def test_students(self):
+        self.login('boss')
+        created = self.call('post', '/students', {'name': 'New', 'textbook_ids': [self.track.chapter.textbook_id]}).json()
+        self.assertEqual(len(created['code']), 8)
+        self.assertEqual(created['textbook_ids'], [self.track.chapter.textbook_id])
+        taken = self.call('put', f'/students/{created["id"]}', {'name': 'New', 'code': 'abcd2345'})
+        self.assertEqual(taken.status_code, 409)
+        updated = self.call('put', f'/students/{created["id"]}', {'name': 'New', 'code': 'zz', 'is_active': False}).json()
+        self.assertEqual((updated['code'], updated['is_active'], updated['textbook_ids']), ('ZZ', False, []))
+        self.assertEqual([s['name'] for s in self.call('get', '/students').json()], ['New', 'me'])

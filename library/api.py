@@ -143,7 +143,10 @@ def track_detail(request, track_id: int):
 
 @api.get('/tracks/{track_id}/audio', url_name='track_audio')
 def track_audio(request, track_id: int):
-    track = get_object_or_404(request.auth.available_tracks(), pk=track_id)
+    return audio_response(request, get_object_or_404(request.auth.available_tracks(), pk=track_id))
+
+
+def audio_response(request, track):
     if settings.AUDIO_X_ACCEL:
         # nginx sends the file itself, with Range support
         response = HttpResponse(content_type='audio/mpeg')

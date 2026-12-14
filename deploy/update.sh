@@ -1,8 +1,8 @@
 #!/bin/sh
-# Deploy the latest main. Run as root: /srv/sensei/app/deploy/update.sh
+# Deploy the latest main: pull, rebuild the image, restart (migrate and collectstatic run at start).
+# Run as root: /srv/sensei/app/deploy/update.sh
 set -e
-sudo -iu sensei sh -c 'cd app && git pull --ff-only && ~/.local/bin/uv sync --frozen --no-dev'
-sudo -u sensei /srv/sensei/app/deploy/manage.sh migrate
-sudo -u sensei /srv/sensei/app/deploy/manage.sh collectstatic --noinput
-systemctl restart sensei
+sudo -u sensei git -C /srv/sensei/app pull --ff-only
+/srv/sensei/app/deploy/compose.sh up -d --build
+docker image prune -f > /dev/null
 echo "Deployed $(sudo -u sensei git -C /srv/sensei/app log --oneline -1)"

@@ -1,6 +1,3 @@
 #!/bin/sh
-# manage.py with the production environment. Run as the app user: sudo -u sensei /srv/sensei/app/deploy/manage.sh <command>
-set -a
-. /srv/sensei/env
-set +a
-cd /srv/sensei/app && exec .venv/bin/python manage.py "$@"
+# manage.py inside the running API container. As root: /srv/sensei/app/deploy/manage.sh <command>
+exec /srv/sensei/app/deploy/compose.sh exec api python manage.py "$@"

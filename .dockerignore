@@ -1,0 +1,9 @@
+.git
+.venv
+.env
+data/
+scripts/
+**/__pycache__
+*.sqlite3
+.DS_Store
+.idea

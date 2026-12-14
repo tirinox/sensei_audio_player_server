@@ -1,0 +1,16 @@
+# Production: `sudo deploy/update.sh` on the server. Data and settings stay on the host:
+#   $SENSEI_HOME/data  database, audio, static, the player (DATA_DIR in env)
+#   $SENSEI_HOME/env   SECRET_KEY, ALLOWED_HOSTS, DATA_DIR, ... (see deploy/env.example)
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    env_file: ${SENSEI_HOME:-/srv/sensei}/env
+    # the owner of data/, so the files keep their owner
+    user: "${SENSEI_UID:-1000}:${SENSEI_GID:-1000}"
+    volumes:
+      # the same path inside, so DATA_DIR from env works as is
+      - ${SENSEI_HOME:-/srv/sensei}/data:${SENSEI_HOME:-/srv/sensei}/data
+    ports:
+      # where nginx looks for the API; quizdev: 172.18.0.1:8010, the gateway of the docker network `web`
+      - "${SENSEI_BIND:-127.0.0.1:8000}:8000"

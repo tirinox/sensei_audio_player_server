@@ -145,7 +145,7 @@ class EditorApiTest(TestCase):
         self.assertEqual(self.client.get('/api/editor/students').status_code, 401)
         self.assertEqual(self.login('boss').status_code, 200)
         tree = self.client.get('/api/editor/tree').json()
-        self.assertEqual(tree[0]['chapters'][0]['tracks'], [{'id': self.track.id, 'title': 'T', 'n_segments': 3}])
+        self.assertEqual(tree[0]['chapters'][0]['tracks'], [{'id': self.track.id, 'title': 'T', 'n_segments': 3, 'status': 'published'}])
 
     def test_edit_and_merge(self):
         self.login('boss')
@@ -228,3 +228,69 @@ class EditorApiTest(TestCase):
         self.assertEqual(found('t'), [('T', True, [])])
         self.assertEqual(found('xyz'), [])
         self.assertEqual(found(' '), [])
+
+
+class PipelineTest(TestCase):
+    """A synthetic recording through all the steps; speech recognition and the LLM are stubs"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.settings_override = override_settings(MEDIA_ROOT=self.tmp.name)
+        self.settings_override.enable()
+
+    def tearDown(self):
+        self.settings_override.disable()
+        self.tmp.cleanup()
+
+    def recording(self):
+        """4 phrases of a tone; long pauses (1.2 s) between them, short ones (0.15 s) inside two of them"""
+        import numpy as np
+        from library.pipeline import RATE, wav_bytes
+        tone = lambda s: (np.sin(np.arange(int(s * RATE)) * 2 * np.pi * 440 / RATE) * 9000).astype(np.int16)
+        quiet = lambda s: np.zeros(int(s * RATE), dtype=np.int16)
+        parts = [quiet(0.5), tone(1), quiet(0.15), tone(0.8), quiet(1.2), tone(1.5), quiet(1.2),
+                 tone(0.7), quiet(0.15), tone(0.7), quiet(1.2), tone(1.2), quiet(0.5)]
+        path = os.path.join(self.tmp.name, 'lesson.wav')
+        with open(path, 'wb') as f:
+            f.write(wav_bytes(np.concatenate(parts)))
+        return path
+
+    def test_all_steps(self):
+        from unittest import mock
+        from library.models import Chapter
+        from library.pipeline import add_track
+        chapter = Chapter.objects.create(textbook=Textbook.objects.create(title='Book'), title='Ch')
+        with open(self.recording(), 'rb') as f:
+            track = add_track(chapter, 'Lesson', f, 'lesson.wav')
+        student = Student.objects.create(name='me', code='ABCD2345')
+        student.textbooks.add(chapter.textbook)
+        self.assertFalse(student.available_tracks().exists())  # not published
+
+        def chat(prompt, **kwargs):
+            lines = prompt.rsplit('\n\n', 1)[1].split(':\n')[-1].strip().splitlines()  # the numbered list at the end
+            if 'Lines to correct' in prompt:
+                return '\n'.join(line.replace('雨です', '雨です。') for line in lines)
+            return '\n'.join(line.replace('雨', '[雨](あめ)') for line in lines)
+
+        with mock.patch('library.openrouter.transcribe', return_value='雨です'), \
+                mock.patch('library.openrouter.chat', side_effect=chat):
+            call_command('process_jobs', '--once', stdout=open(os.devnull, 'w'))
+
+        track.refresh_from_db()
+        self.assertEqual((track.status, track.step), ('draft', ''), track.log)
+        self.assertAlmostEqual(track.length, 10.8, places=1)
+        self.assertTrue(os.path.exists(track.audio.path))
+        segments = list(track.segments.all())
+        self.assertEqual(len(segments), 4, track.log)  # the short pauses stay inside the phrases
+        self.assertTrue(all(a.end_ms < b.start_ms for a, b in zip(segments, segments[1:])) and segments[-1].end_ms <= 10800)
+        self.assertTrue(segments[0].end_ms < segments[1].start_ms)
+        self.assertEqual({(s.text, s.raw_text) for s in segments}, {('[雨](あめ)です。', '雨です')})
+
+        with mock.patch('library.openrouter.transcribe', side_effect=RuntimeError('no key')):
+            track.status, track.step = 'processing', 'transcribe'
+            track.save()
+            track.segments.update(text='')
+            call_command('process_jobs', '--once', stdout=open(os.devnull, 'w'))
+        track.refresh_from_db()
+        self.assertEqual((track.status, track.step), ('failed', 'transcribe'))
+        self.assertIn('ОШИБКА no key', track.log)

@@ -29,6 +29,7 @@ class TreeTrackOut(Schema):
     id: int
     title: str
     n_segments: int
+    status: str
 
 
 class TreeChapterOut(Schema):
@@ -58,6 +59,9 @@ class EditorTrackOut(Schema):
     chapter: str
     chapter_id: int
     length: float
+    status: str
+    step: str
+    log: str
     audio_url: str
     segments: list[EditorSegmentOut]
 
@@ -141,6 +145,9 @@ def track_out(track):
         'chapter': track.chapter.title,
         'chapter_id': track.chapter_id,
         'length': track.length,
+        'status': track.status,
+        'step': track.step,
+        'log': track.log,
         'audio_url': reverse('api:editor_track_audio', args=[track.id]),
         'segments': list(track.segments.all()),
     }

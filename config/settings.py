@@ -97,8 +97,15 @@ DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.sqlite3',
         'NAME': DATA_DIR / 'db.sqlite3',
+        # the API and the processing worker write at the same time: WAL, and writers wait for each other
+        'OPTIONS': {'init_command': 'PRAGMA journal_mode=WAL;', 'transaction_mode': 'IMMEDIATE', 'timeout': 20},
     }
 }
+
+# Processing of new recordings: speech recognition and the LLM (correction, furigana) through OpenRouter
+OPENROUTER_KEY = os.environ.get('OPENROUTER_KEY', '')
+ASR_MODEL = os.environ.get('ASR_MODEL', 'openai/whisper-large-v3')
+LLM_MODEL = os.environ.get('LLM_MODEL', 'deepseek/deepseek-v4-pro')
 
 
 # Password validation

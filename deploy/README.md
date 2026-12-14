@@ -1,6 +1,7 @@
 # Deploy
 
-One server, Ubuntu/Debian: nginx in front, the API (gunicorn) in Docker (`docker-compose.yml`), SQLite.
+One server, Ubuntu/Debian: nginx in front; in Docker (`docker-compose.yml`) the API (gunicorn) and the worker
+that processes uploaded recordings (`manage.py process_jobs`); SQLite.
 Code, data and settings live under `/srv/sensei`; the container keeps nothing of its own:
 
 ```

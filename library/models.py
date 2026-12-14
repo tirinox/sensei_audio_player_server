@@ -46,10 +46,20 @@ class Chapter(models.Model):
 
 
 class Track(models.Model):
+    # processing -> draft (the teacher checks it) -> published (students see it); failed: a step broke, see log
+    STATUSES = ['processing', 'failed', 'draft', 'published']
+    # the processing steps, in order (library/pipeline.py)
+    STEPS = ['convert', 'split', 'transcribe', 'correct', 'furigana']
+
     chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, related_name='tracks')
     title = models.CharField(max_length=300)
     order = models.PositiveIntegerField(default=0)
-    audio = models.FileField(upload_to='audio/')
+    audio = models.FileField(upload_to='audio/', blank=True, help_text='what students hear; made by the convert step')
+    original = models.FileField(upload_to='originals/', blank=True, help_text='the uploaded file, kept as is')
+    status = models.CharField(max_length=20, choices=[(s, s) for s in STATUSES], default='published')
+    step = models.CharField(max_length=20, choices=[(s, s) for s in STEPS], blank=True,
+                            help_text='the next processing step to run')
+    log = models.TextField(blank=True)
     length = models.FloatField(default=0, help_text='seconds')
     # Where the track came from in the old audio DB, e.g. "JPLTX/lb_12-A.mp3": the key for re-import
     source = models.CharField(max_length=300, unique=True, null=True, blank=True)
@@ -90,7 +100,8 @@ class Student(models.Model):
         super().save(*args, **kwargs)
 
     def available_tracks(self):
-        return Track.objects.filter(Q(chapter__textbook__in=self.textbooks.all()) | Q(pk__in=self.tracks.all())).distinct()
+        return Track.objects.filter(Q(chapter__textbook__in=self.textbooks.all()) | Q(pk__in=self.tracks.all()),
+                                    status='published').distinct()
 
     def __str__(self):
         return self.name

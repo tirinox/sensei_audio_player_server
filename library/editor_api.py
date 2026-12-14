@@ -11,6 +11,7 @@ from ninja.security import SessionAuthIsStaff
 
 from .api import audio_response
 from .models import Chapter, Segment, Student, Textbook, Track, generate_code
+from .search import search_tracks
 
 router = Router(auth=SessionAuthIsStaff(), tags=['editor'])
 
@@ -67,6 +68,22 @@ class SegmentIn(Schema):
     end_ms: int | None = None
 
 
+class FoundSegmentOut(Schema):
+    id: int
+    index: int  # 1-based position in the track
+    text: str
+
+
+class FoundTrackOut(Schema):
+    id: int
+    title: str
+    textbook: str
+    chapter: str
+    title_match: bool
+    n_matches: int  # matching phrases; only the first few are in segments
+    segments: list[FoundSegmentOut]
+
+
 class SplitIn(Schema):
     at_ms: int  # the first part ends here
     resume_ms: int | None = None  # the second starts here (later than at_ms: the pause between is dropped)
@@ -120,6 +137,16 @@ def tree(request):
     tracks = Track.objects.annotate(n_segments=Count('segments')).order_by('order', 'title')
     chapters = Chapter.objects.prefetch_related(Prefetch('tracks', tracks))
     return Textbook.objects.prefetch_related(Prefetch('chapters', chapters))
+
+
+@router.get('/search', response=list[FoundTrackOut])
+def search(request, q: str):
+    """Tracks by title and phrases: kanji, kana or romaji"""
+    if not q.strip():
+        return []
+    tracks = Track.objects.select_related('chapter__textbook').order_by(
+        'chapter__textbook__order', 'chapter__textbook__title', 'chapter__order', 'chapter__title', 'order', 'title')
+    return search_tracks(q, tracks)
 
 
 def track_out(track):

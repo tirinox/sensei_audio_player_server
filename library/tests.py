@@ -197,3 +197,28 @@ class EditorApiTest(TestCase):
         self.assertEqual([(s['start_ms'], s['end_ms'], s['text'], s['raw_text']) for s in segments[:2]],
                          [(0, 400, '[日](に)', 'ほん)'), (550, 1000, '[本](ほん)', '')])
         self.assertEqual(len(segments), 4)
+
+    def test_search(self):
+        from library.search import fold, loose, romaji_to_hiragana
+        for romaji, kana in [('kaiwa', 'かいわ'), ('kitte', 'きって'), ('matcha', 'まっちゃ'), ('konnichiwa', 'こんにちわ'),
+                             ("kon'ya", 'こんや'), ('shinkansen', 'しんかんせん'), ('kyouto', 'きょうと'), ('mira-', 'みらー')]:
+            self.assertEqual(romaji_to_hiragana(romaji), kana)
+        self.assertEqual(fold('ミラーさん　ＡＢ'), 'みらーさんab')
+        self.assertEqual(loose('とうきょう'), loose(romaji_to_hiragana('tokyo')))
+        self.assertEqual(loose('こんにちは'), loose(romaji_to_hiragana('konnichiwa')))
+
+        self.track.segments.create(start_ms=4000, end_ms=5000, text='[会話](かいわ)の[練習](れんしゅう)。ミラーさん')
+        self.login('boss')
+        found = lambda q: [(t['title'], t['title_match'], [s['index'] for s in t['segments']])
+                           for t in self.call('get', f'/search?q={q}').json()]
+        self.assertEqual(found('会話'), [('T', False, [4])])
+        self.assertEqual(found('かいわ'), [('T', False, [4])])
+        self.assertEqual(found('カイワ'), [('T', False, [4])])
+        self.assertEqual(found('kaiwa'), [('T', False, [4])])
+        self.assertEqual(found('renshuu'), [('T', False, [4])])
+        self.assertEqual(found('mira-'), [('T', False, [4])])
+        self.assertEqual(found('miraa'), [('T', False, [4])])
+        self.assertEqual(found('にほん'), [('T', False, [1])])
+        self.assertEqual(found('t'), [('T', True, [])])
+        self.assertEqual(found('xyz'), [])
+        self.assertEqual(found(' '), [])
